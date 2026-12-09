@@ -1,6 +1,6 @@
 name: Build APK CATUR
 
-"on":
+on:
 workflow_dispatch:
 
 permissions:
