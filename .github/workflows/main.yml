@@ -1,0 +1,107 @@
+name: Build APK CATUR
+
+on:
+workflow_dispatch:
+
+permissions:
+contents: write
+
+jobs:
+build:
+runs-on: ubuntu-latest
+
+steps:
+  - name: Checkout Repository
+    uses: actions/checkout@v4
+
+  - name: Setup Java
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: "17"
+
+  - name: Setup Flutter
+    uses: subosito/flutter-action@v2
+    with:
+      channel: stable
+
+  - name: Download Project
+    run: |
+      curl -fL --retry 3 \
+        -o proyek.zip \
+        "https://github.com/user-attachments/files/36077624/CATUR_domain_port_2623.zip"
+
+      mkdir -p src
+      unzip -q proyek.zip -d src
+
+  - name: Locate Flutter Project
+    run: |
+      PROJECT_DIR=$(find "$GITHUB_WORKSPACE/src" \
+        -name pubspec.yaml -print -quit)
+
+      if [ -z "$PROJECT_DIR" ]; then
+        echo "::error::pubspec.yaml tidak ditemukan!"
+        exit 1
+      fi
+
+      echo "PROJECT_DIR=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
+
+  - name: Verify Server Configuration
+    run: |
+      cd "$PROJECT_DIR"
+
+      if [ ! -f lib/config/server_config.dart ]; then
+        echo "::error::server_config.dart tidak ditemukan!"
+        exit 1
+      fi
+
+      echo "Memeriksa konfigurasi server..."
+      grep -E 'domain|port|useHttps' lib/config/server_config.dart
+
+      if ! grep -q "tirta.pterocloud.my.id" lib/config/server_config.dart; then
+        echo "::error::Domain API tidak sesuai!"
+        exit 1
+      fi
+
+      if ! grep -q "2623" lib/config/server_config.dart; then
+        echo "::error::Port API bukan 2623!"
+        exit 1
+      fi
+
+  - name: Prepare Android
+    run: |
+      cd "$PROJECT_DIR"
+
+      flutter create \
+        --platforms=android \
+        --org com.catur \
+        --project-name catur .
+
+  - name: Install Dependencies
+    run: |
+      cd "$PROJECT_DIR"
+      flutter pub get
+
+  - name: Build APK
+    run: |
+      cd "$PROJECT_DIR"
+      flutter build apk --release
+
+      cp build/app/outputs/flutter-apk/app-release.apk \
+        "$GITHUB_WORKSPACE/catur.apk"
+
+  - name: Verify APK
+    run: |
+      test -s catur.apk
+      ls -lh catur.apk
+
+  - name: Publish Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    run: |
+      TAG="v1.0.${{ github.run_id }}"
+
+      gh release create "$TAG" catur.apk \
+        --repo "$GITHUB_REPOSITORY" \
+        --title "CATUR APK $TAG" \
+        --notes "CATUR API domain tirta.pterocloud.my.id port 2623"
